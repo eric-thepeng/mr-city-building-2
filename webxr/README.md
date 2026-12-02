@@ -63,7 +63,7 @@ The board has height to play with, so building high can pay off:
   cloud is pulled into the station, and a see-through outline marks where it forms again, with a
   countdown ("Cloud forms here in 3 builds"). The **Wind Turbine** earns +5 near
   a cloud and does not use it up.
-- **Height:** the Wind Turbine earns +1 for every 2.5 cm it stands above the valley floor.
+- **Height:** the Wind Turbine earns +1 for every 2 cm it stands above the valley floor.
 - **Sky Platform:** a tall, cheap stand with one beam. Other buildings can be built on top of it, which is
   the cheap way to reach clouds and high veins.
 - **Beam cost** is per building (`beamCost`, money per game unit): 100 by default, 20 for the Sky
@@ -210,7 +210,7 @@ To change the classic sandbox, edit `SANDBOX` at the top of `tools/bake.js` and 
 
 - **Resource nodes score.** In Unity, `BuildingBase.Start()` sets `canScore = false` on every
   node, including ore and gas resource nodes. That is why the commit says "working except resource
-  scoring". Here they score as the ScriptableObjects describe, for example Gas Extractor next to gas +4.
+  scoring". Here they score, for example Gas Extractor next to a gas vent +3 (`data/expansion.json`).
 - **Grabbed buildings stay upright.** They follow the controller's yaw only, so the support beams stay vertical.
 - **Grabbed buildings stop at the ground and at other buildings** instead of going through them (`Game.carry`).
 - **Ray grab:** on controllers, the thumbstick pushes the building away or pulls it in.

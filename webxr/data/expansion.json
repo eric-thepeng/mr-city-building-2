@@ -28,7 +28,7 @@
   "buildingInfo": {
     "WindTurbine": {
       "displayName": "Wind Turbine", "detectDistance": 0.25,
-      "altitude": { "per": 0.05, "points": 1 },
+      "altitude": { "per": 0.04, "points": 1 },
       "scoring": { "IceCloud": 5, "WindTurbine": -4, "LivingPod": 2, "Factory": 2 }
     },
     "SkyPlatform": {
@@ -50,7 +50,7 @@
     "CrystalVein": { "displayName": "Crystal Vein", "detectDistance": 0.0, "scoring": {} }
   },
   "infoAdd": {
-    "GasExtractor": { "detectDistance": 0.25 },
+    "GasExtractor": { "detectDistance": 0.20 },
     "OreNode": { "displayName": "Ore Rocks", "about": "Orange rocks full of metal ore." },
     "GasNode": { "displayName": "Gas Vent", "about": "Gas seeping out of the ground." },
     "IceCloud": { "about": "Ice that floats in the sky. It re-forms elsewhere once used up." },
@@ -61,7 +61,7 @@
     "Warehouse": { "CliffDrill": 2, "WeatherStation": 1 },
     "Farm": { "WeatherStation": 3, "Factory": -3, "GasExtractor": -3 },
     "LivingPod": { "WindTurbine": 2, "Factory": -4, "GasExtractor": -3, "Excavator": -2, "CliffDrill": -2 },
-    "GasExtractor": { "GasNode": 4, "LivingPod": -1, "Farm": -1 },
+    "GasExtractor": { "GasNode": 3, "LivingPod": -1, "Farm": -1 },
     "Excavator": { "OreNode": 1, "LivingPod": -2 },
     "Bar": { "Factory": 2 }
   },
