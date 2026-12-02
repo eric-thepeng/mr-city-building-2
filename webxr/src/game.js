@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Label } from './ui.js';
 import { layerBoxes, overlap, poseOf, OVERLAP_TOL } from './collision.js';
+import { generateBoard, randomSeed } from './mapgen.js';
 
 export const State = Object.freeze({ WAITING: 'WAITING', ONGOING: 'ONGOING', COMPLETE: 'COMPLETE' });
 
@@ -111,12 +112,13 @@ class Progress {
     this.message = new Label({ height: 0.014 * ui, bg: 'rgba(255,196,0,0.95)', fg: '#1b1b1b', font: 800, billboard: false });
     this.message.mesh.position.set(0, 0.095 * ui, 0);
     this.message.visible = false;
-    sign.add(this.scoreLabel.mesh, this.untilLabel.mesh, this.message.mesh);
+    this.mapLabel = new Label({ height: 0.012 * ui, bg: 'rgba(16,20,34,0.75)', fg: '#ffd9b8', billboard: false });
+    this.mapLabel.mesh.position.set(0, -0.085 * ui, 0);
+    sign.add(this.scoreLabel.mesh, this.untilLabel.mesh, this.message.mesh, this.mapLabel.mesh);
 
     // --- the choice panel, standing in the hand row in front of the player
     const anchor = this.anchor = new THREE.Group();
     anchor.name = 'Choice';
-    anchor.position.copy(game.spawnCenter).setY(game.spawnCenter.y - 0.03);
     anchor.scale.setScalar(0.75); // it stands close to the player
     anchor.visible = false;
     game.board.add(anchor);
@@ -576,7 +578,8 @@ export class Building {
     this.maxBeamLength = def.maxBeamLength;
 
     // visuals (Regular Object; the red Error Object is made on first use)
-    this.modelName = resource ? `resource_${resource.index}` : `block_${key}`;
+    // (a generated map's nodes name the baked model they use; the classic map's are their own)
+    this.modelName = resource ? `resource_${resource.model ?? resource.index}` : `block_${key}`;
     this.regular = assets.instance(this.modelName);
     this.error = null;
     this.root.add(this.regular);
@@ -675,7 +678,7 @@ export class Building {
   }
 
   onRelease() {
-    if (this.state !== State.ONGOING) return;
+    if (this.disposed || this.state !== State.ONGOING) return; // (the game restarted while it was held)
     this.detectSphere.visible = false;
     const money = this.game.money;
     if (this.currentCost !== -1 && money.has(this.currentCost)) {
@@ -921,6 +924,7 @@ export class Building {
         this.game.money.gain(score);
         this.game.sfx('coin');
       },
+      abort: () => { fly.mesh.removeFromParent(); fly.dispose(); },
     });
   }
 
@@ -944,6 +948,7 @@ export class Building {
   }
 
   dispose() {
+    this.disposed = true;
     this.onHoverEnd();
     this.root.removeFromParent();
     this.nameLabel.dispose();
@@ -953,11 +958,13 @@ export class Building {
 
 // ------------------------------------------------------------------ Game
 export class Game {
-  constructor({ data, assets, scene, terrain }) {
+  /** `map`: a map number, or 'classic' for the hand-made map. */
+  constructor({ data, assets, scene, map }) {
     this.data = data;
     this.assets = assets;
     this.scene = scene;
-    this.terrain = terrain;
+    this.map = null;
+    this.terrain = null;
     this.events = new THREE.EventDispatcher();
     this.raycaster = new THREE.Raycaster();
     this.buildings = [];
@@ -971,23 +978,8 @@ export class Game {
     this.board.name = 'Board';
     this.board.scale.setScalar(BOARD_SCALE);
     this.ui = 1 / BOARD_SCALE;
-    this.board.add(terrain);
     scene.add(this.board);
-    const layout = assets.board;
-    const hf = assets.heightfield;
-    let maxH = 0;
-    let minH = Infinity;
-    let nearH = 0; // highest point of the near rows, under the hand row
-    hf.h.forEach((h, k) => {
-      maxH = Math.max(maxH, h);
-      minH = Math.min(minH, h);
-      if (Math.floor(k / hf.nx) >= hf.nz - 6) nearH = Math.max(nearH, h);
-    });
-    this.boardTop = maxH;
-    // what "height" is measured from (a building standing on the valley floor is at 0)
-    this.groundBase = minH + 0.02;
-    // hand row: just outside the near (+z) edge, a little above the terrain there
-    this.spawnCenter = new THREE.Vector3(0, nearH + 0.08, layout.depth / 2 + 0.12);
+    this.spawnCenter = new THREE.Vector3(); // the hand row (placed by loadMap)
 
     this.beamGeometry = new THREE.CylinderGeometry(0.003, 0.003, 1, 6);
     this.beamMaterial = new THREE.MeshLambertMaterial({ color: 0xc8cdd8, emissive: 0x404448 });
@@ -1017,12 +1009,51 @@ export class Game {
     this._solid = [];
 
     this.money = new MoneyManager(this, data.startingMoney);
-    // budget sign floating over the far edge of the sandbox
-    this.money.anchor.position.set(0, maxH + 0.32, -layout.depth / 2 - 0.02);
     this.board.add(this.money.anchor);
 
     this.progress = new Progress(this);
     this.hand = new HandManager(this);
+    this.clouds = [];
+    this.reforms = []; // { cloud, wait }: used-up clouds, re-forming after `wait` more buildings
+    this.resourceMeshes = [];
+    this.gasVents = null;
+    this.loadMap(map);
+  }
+
+  start() { this.hand.dealRandom(); }
+
+  /**
+   * Builds a map on the board in place of the one there: terrain, heightfield, resource nodes
+   * (and what is drawn for them), and everything placed by the terrain's height. `map` is a
+   * map number, or 'classic' for the hand-made map.
+   */
+  loadMap(map) {
+    this.unloadMap();
+    const assets = this.assets;
+    this.map = map;
+    assets.setMap(map === 'classic' ? assets.classic : generateBoard(map));
+    this.terrain = assets.terrain();
+    this.terrain.name = 'Terrain';
+    this.board.add(this.terrain);
+
+    const layout = assets.board;
+    const hf = assets.heightfield;
+    let maxH = 0;
+    let minH = Infinity;
+    let nearH = 0; // highest point of the near rows, under the hand row
+    hf.h.forEach((h, k) => {
+      maxH = Math.max(maxH, h);
+      minH = Math.min(minH, h);
+      if (Math.floor(k / hf.nx) >= hf.nz - 6) nearH = Math.max(nearH, h);
+    });
+    this.boardTop = maxH;
+    // what "height" is measured from (a building standing on the valley floor is at 0)
+    this.groundBase = minH + 0.02;
+    // hand row: just outside the near (+z) edge, a little above the terrain there
+    this.spawnCenter.set(0, nearH + 0.08, layout.depth / 2 + 0.12);
+    this.progress.anchor.position.copy(this.spawnCenter).setY(this.spawnCenter.y - 0.03);
+    // budget sign floating over the far edge of the sandbox
+    this.money.anchor.position.set(0, maxH + 0.32, -layout.depth / 2 - 0.02);
 
     for (const res of layout.resources) this.addBuilding(new Building(this, res.type, { resource: res }));
     this.mergeResourceVisuals();
@@ -1031,12 +1062,43 @@ export class Game {
       c.home = c.root.position.clone();
       c.phase = i * 1.7;
     });
-    this.reforms = []; // { cloud, wait }: used-up clouds, re-forming after `wait` more buildings
     this.gasVents = makeGasVents(this, this.buildings.filter((b) => b.resource?.vfx));
     this.board.add(this.gasVents);
+    this.board.updateMatrixWorld(true);
+    this.progress.mapLabel.set(this.mapName);
   }
 
-  start() { this.hand.dealRandom(); }
+  get mapName() { return this.map === 'classic' ? 'Classic map' : `Map #${this.map}`; }
+
+  /** Takes the current map off the board and frees what was built for it. */
+  unloadMap() {
+    if (!this.terrain) return;
+    for (const r of this.reforms) this.removeGhost(r.ghost);
+    this.reforms.length = 0;
+    for (const b of this.buildings) b.dispose();
+    this.buildings.length = 0;
+    this.terrain.removeFromParent();
+    // (the classic terrain's geometry belongs to world.glb and is used again)
+    if (this.map !== 'classic') this.terrain.traverse((o) => o.geometry?.dispose());
+    for (const m of this.resourceMeshes) {
+      m.removeFromParent();
+      m.geometry.dispose();
+    }
+    this.resourceMeshes.length = 0;
+    this.gasVents.removeFromParent();
+    this.gasVents.dispose(); // its instance buffer; geometry and material are shared
+    this.terrain = null;
+  }
+
+  /** A new game on a new map (or on the given one). The classic map stays the classic map. */
+  newGame(map = null) {
+    let next = map;
+    if (next === null && this.map !== 'classic') {
+      do next = randomSeed(); while (next === this.map);
+    }
+    if (next !== null && next !== this.map) this.loadMap(next);
+    this.restart();
+  }
 
   /** Budget below 0: the game is lost. Waiting buildings can no longer be picked up. */
   endGame() {
@@ -1047,6 +1109,7 @@ export class Game {
     this.events.dispatchEvent({ type: 'over', score: this.progress.score });
   }
 
+  /** A new game on the same map. */
   restart() {
     for (const b of [...this.buildings]) {
       if (!b.isResource) {
@@ -1054,6 +1117,7 @@ export class Game {
         this.buildings.splice(this.buildings.indexOf(b), 1);
       }
     }
+    for (const t of this.tweens) t.abort?.(); // what was still flying about
     this.tweens.length = 0;
     this.over = false;
     this.money.amount = this.data.startingMoney;
@@ -1229,6 +1293,7 @@ export class Game {
       duration: 0.5,
       update: (t) => { m.scale.setScalar(0.03 + 0.07 * t); m.material.opacity = 0.7 * (1 - t); },
       done: () => { m.removeFromParent(); m.material.dispose(); },
+      abort: () => { m.removeFromParent(); m.material.dispose(); },
     });
   }
 
@@ -1267,6 +1332,7 @@ export class Game {
       mesh.name = 'Resources';
       mesh.raycast = () => {};
       this.board.add(mesh);
+      this.resourceMeshes.push(mesh);
     }
   }
 
@@ -1405,6 +1471,7 @@ export class Game {
 
   update(dt) {
     this.time += dt;
+    this.gasVents.userData.update(this.time);
     for (const c of this.clouds) c.regular.position.y = Math.sin(this.time * 0.8 + c.phase) * 0.005;
     for (const b of this.buildings) b.update(dt);
     this.progress.update(dt);
@@ -1444,7 +1511,6 @@ function makeGasVents(game, vents) {
   const p = new THREE.Vector3();
   const q = new THREE.Quaternion();
   const sc = new THREE.Vector3();
-  mesh.userData.animated = true;
   mesh.userData.update = (time) => {
     homes.forEach((home, v) => {
       const seed = v * 1.93;

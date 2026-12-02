@@ -3,6 +3,7 @@
 // models with the game's materials.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildTerrain } from './terrain.js';
 
 const ERROR_TINT = new THREE.Color(1, 0.29, 0.29);
 // Part of each texture is added as self-illumination, so buildings stay readable
@@ -15,7 +16,8 @@ export class AssetLibrary {
     this.textures = new Map();
     this.materials = new Map();
     this.world = null;
-    this.board = null;
+    this.classic = null; // the hand-made map (data/board.json)
+    this.board = null; // the map being played: classic or generated (see setMap)
     this.heightfield = null;
   }
 
@@ -28,8 +30,7 @@ export class AssetLibrary {
     await Promise.all([
       new GLTFLoader().loadAsync('data/world.glb').then((g) => { this.world = g.scene; tick(); }),
       fetch('data/board.json').then((r) => r.json()).then((b) => {
-        this.board = b;
-        this.heightfield = new Heightfield(b.heightfield);
+        this.classic = b;
         tick();
       }),
       ...texPaths.map(async (p) => {
@@ -100,8 +101,15 @@ export class AssetLibrary {
     return copy;
   }
 
+  /** Makes `map` (from generateBoard, or this.classic) the map being played. */
+  setMap(map) {
+    this.board = map;
+    this.heightfield = new Heightfield(map.heightfield);
+  }
+
+  /** The terrain of the map being played. */
   terrain() {
-    return this.instance('terrain');
+    return this.board === this.classic ? this.instance('terrain') : buildTerrain(this.board, this);
   }
 }
 

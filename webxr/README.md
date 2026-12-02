@@ -33,21 +33,33 @@ Notes for Specs, from Snap's WebXR guidance:
 ### The sandbox
 
 The Unity game surrounded the player with a large landscape. Here it is a **sandbox in front of you**:
-- **Layout:** the area of the Unity landscape that holds the 36 ore and gas nodes, squeezed into a
-  **61 × 56 cm** board with the hills flattened.
+- **Layout:** a **61 × 56 cm** board. Every new game makes a new map from a 4-digit number (next section);
+  the hand-made map, squeezed from the Unity landscape, is still there as `?map=classic`.
 - **Scale:** everything on the board, buildings included, is shown at **half** the Unity size
   (`BOARD_SCALE` in `src/game.js`).
 - **Placement:** when you enter AR or VR, the board appears about 0.75 m ahead and 0.45 m below your eyes,
-  facing you. **Recenter** (under the budget sign) moves it in front of you again; **New game** restarts.
+  facing you. **Recenter** (under the budget sign) moves it in front of you again; **New game** starts on a new map and **Retry** on the same one.
 - **Hand:** the buildings in your hand wait along the near edge of the board.
+
+### Maps
+
+`generateBoard(seed)` in `src/mapgen.js` makes a map: valley floor, 2 or 3 mesas (some with a ledge) with
+canyons between them, up to 2 rock pillars, ore patches, groups of gas vents, crystal veins on the walls and
+ice clouds. The same number always gives the same map. A map that fails the fairness check (enough flat ground,
+resources and reachable veins) is replaced by that of the next number. The rules are in `docs/MapGen-Design.md`.
+- The budget sign shows the number ("Map #4821"). **`?seed=4821`** starts on that map and **`?map=classic`** plays the hand-made one.
+- `src/terrain.js` builds the mesh. `Game.loadMap` swaps maps and frees what the old one used. Resource nodes
+  use models already in `data/world.glb`.
+- `node webxr/tools/check-mapgen.mjs 9000` checks the rules on every 4-digit number, and `map` in
+  `tools/sim-placement.js` picks the map the bot plays.
 
 ### Going up: cliffs, clouds and crystal veins
 
 The board has height to play with, so building high can pay off:
-- **Terrain:** two mesas along the far edge (20 cm tall at board scale), a canyon between them, a ledge
-  on the far left and a rock pillar in the valley. Their walls are too steep to build on.
-- **Crystal veins** stick out of the walls (9 of them). The **Cliff Drill** earns +9 next to one.
-- **Ice clouds** float above the board (6). The **Weather Station** earns +10 near one and uses it up: the
+- **Terrain:** mesas (15 to 21 cm tall at board scale), canyons, ledges and rock pillars. Their walls are too
+  steep to build on.
+- **Crystal veins** stick out of the walls (6 to 10). The **Cliff Drill** earns +9 next to one.
+- **Ice clouds** float above the board (5 to 7). The **Weather Station** earns +10 near one and uses it up: the
   cloud is pulled into the station, and a see-through outline marks where it forms again, with a
   countdown ("Cloud forms here in 3 builds"). The **Wind Turbine** earns +5 near
   a cloud and does not use it up.
@@ -59,8 +71,8 @@ The board has height to play with, so building high can pay off:
 
 The new buildings use models from the same low-poly space kit as the Unity buildings. Veins and clouds
 are made in `tools/bake.js`, and the rock bands on the cliff faces are drawn by the terrain shader
-(`addRockStrata` in `src/assets.js`). Shapes and positions are set in `cliffHeight`, `VEINS` and `CLOUDS` in
-`tools/bake.js`.
+(`addRockStrata` in `src/assets.js`). The classic map's shapes and positions are set in
+`cliffHeight`, `VEINS` and `CLOUDS` in `tools/bake.js`.
 
 ### Hands, milestones and packs
 
@@ -95,7 +107,7 @@ Placing a building gives a small squash-and-stretch and a dust ring.
 Buildings, scoring, packs, milestones and hand presets that are not in Unity live in **`data/expansion.json`**, which is merged
 into the exported `data/game-data.json` at load time (`src/expansion.js`).
 
-To change the board's size or flatness, edit `SANDBOX` in `tools/bake.js` and bake again.
+To change the classic map's size or flatness, edit `SANDBOX` in `tools/bake.js` and bake again.
 Its placement in front of you is set by `BOARD_DISTANCE` / `BOARD_BELOW_EYES` in `src/main.js`.
 
 ### Memory and performance budget (Specs)
@@ -105,8 +117,8 @@ Specs stops apps that use too much memory ("App Stopped: high memory used"), so 
 | | First version | Now |
 |---|---|---|
 | Models | 33 FBX files parsed on the device | one pre-baked `data/world.glb` (1.1 MB) |
-| Terrain | 57 Unity pieces, 133k triangles, kept twice | one sandbox mesh, 5.8k triangles |
-| Support-beam ground test | raycast against the terrain mesh | O(1) lookup in `data/board.json` |
+| Terrain | 57 Unity pieces, 133k triangles, kept twice | one sandbox mesh, about 10k triangles |
+| Support-beam ground test | raycast against the terrain mesh | O(1) lookup in the map's heightfield |
 | Resource nodes | 36 separate models | merged into one mesh per material |
 | Textures | two 1024² atlases | two 256² atlases |
 | Labels | 119 canvases + textures (5.4 MPx), a new texture whenever the text changes | one shared canvas; each label is only a small texture, made on first use, no mipmaps |
@@ -192,7 +204,7 @@ Then open <http://localhost:8124/tools/bake.html>. (`/tools/preview.html?m=dome,
 space kit side by side.) The page loads the FBX files once and writes
 `data/world.glb` (all building and resource models, and the sandbox terrain) and `data/board.json`
 (the sandbox heightfield and where the resource nodes sit on it).
-To change the sandbox, edit `SANDBOX` at the top of `tools/bake.js` and bake again.
+To change the classic sandbox, edit `SANDBOX` at the top of `tools/bake.js` and bake again.
 
 ## Differences from the Unity build
 

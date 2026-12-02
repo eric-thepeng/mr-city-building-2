@@ -8,11 +8,13 @@
 // `patch` adds scoring entries for the run only, e.g. { LivingPod: { Factory: -4 } }.
 // `price: { start, rise }` charges for every hand after the first (the "buy a hand" proposal);
 // the game then ends as "broke" when the budget cannot pay for the next hand.
+// `map` is the map to play (a map number, or 'classic'); without it, the one on the board.
 // Returns averages per hand, per building type, and how the games ended.
 window.__simRun = async function (cfg) {
   const g = window.__game;
+  if (cfg.map != null) g.loadMap(cfg.map);
   const info = g.data.buildingInfo;
-  const hf = g.assets.heightfield;
+  const hf = g.assets.heightfield; // (of this map)
   const L = g.assets.board;
   const saved = {};
   for (const [k, add] of Object.entries(cfg.patch || {})) {
@@ -158,6 +160,7 @@ window.__simRun = async function (cfg) {
   const allHands = games.flatMap((r) => r.hands);
   return {
     strategy: cfg.strategy,
+    map: g.map,
     games: games.length,
     ends: games.reduce((o, r) => ((o[r.end] = (o[r.end] || 0) + 1), o), {}),
     handsPlayed: avg(games.map((r) => r.hands.length)),

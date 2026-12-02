@@ -6,6 +6,7 @@ import { EditorCamera } from './camera-controls.js';
 import { Label, updateBillboards } from './ui.js';
 import { batchJointPoses } from './xr-perf.js';
 import { mergeExpansion } from './expansion.js';
+import { randomSeed } from './mapgen.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -84,11 +85,11 @@ async function main() {
   scene.fog = fog;
 
   // ---------------------------------------------------------------- world
-  // the sandbox terrain, baked from the Unity landscape (see tools/bake.js)
-  const terrain = assets.terrain();
-  terrain.name = 'Terrain';
-
-  const game = new Game({ data, assets, scene, terrain });
+  // Every new game makes a new map (src/mapgen.js). ?seed=4821 starts on that one, and
+  // ?map=classic plays the hand-made map (baked from the Unity landscape, see tools/bake.js).
+  const seed = Number.parseInt(params.get('seed'), 10);
+  const map = params.get('map') === 'classic' ? 'classic' : seed > 0 ? seed % 1e6 : randomSeed();
+  const game = new Game({ data, assets, scene, map });
   // desktop: the sandbox sits on an imaginary table in front of the camera
   const DESK_BOARD = new THREE.Vector3(0, 0.72, -0.45);
   game.placeBoard(DESK_BOARD, 0);
@@ -124,8 +125,9 @@ async function main() {
     game.money.anchor.add(btn.mesh);
     xrInput.addButton(btn, onPress);
   };
-  addButton('New game', -0.07 * game.ui, () => game.restart());
-  addButton('Recenter', 0.07 * game.ui, () => { needsPlacement = true; });
+  addButton('New game', -0.1 * game.ui, () => game.newGame());
+  addButton('Retry', 0, () => game.restart()); // the same map again
+  addButton('Recenter', 0.092 * game.ui, () => { needsPlacement = true; });
 
   // ?fps: frame rate and frame time on a small sign above the budget (for on-device checks)
   const fpsLabel = params.has('fps') ? new Label({ height: 0.012 * game.ui, billboard: false }) : null;
@@ -238,7 +240,8 @@ async function main() {
   syncLanding();
   $('play-desktop').addEventListener('click', () => setPlaying(true));
   $('back').addEventListener('click', () => setPlaying(false));
-  $('restart').addEventListener('click', () => game.restart());
+  $('restart').addEventListener('click', () => game.newGame());
+  $('retry').addEventListener('click', () => game.restart());
   // the controls card can be hidden; remember that for this browser
   const setHelp = (hidden) => {
     document.body.classList.toggle('help-hidden', hidden);
@@ -277,14 +280,11 @@ async function main() {
 
   // ---------------------------------------------------------------- loop
   const clock = new THREE.Clock();
-  const animated = [];
-  game.group.traverse((o) => o.userData.animated && animated.push(o));
   const look = new THREE.Vector3();
   const panelPos = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const rawDt = clock.getDelta();
     const dt = Math.min(rawDt, 0.1);
-    const t = clock.elapsedTime;
     if (fpsLabel) {
       fpsFrames++;
       fpsTime += rawDt;
@@ -304,7 +304,6 @@ async function main() {
       mouse.update();
     } else xrInput.update(dt);
     game.update(dt);
-    for (const o of animated) o.userData.update(t);
     const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
     updateBillboards(scene, viewer);
     // keep the budget sign facing the player (yaw only)
