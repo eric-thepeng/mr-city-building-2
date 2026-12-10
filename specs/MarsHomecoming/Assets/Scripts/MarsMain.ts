@@ -128,6 +128,8 @@ export class MarsMain extends BaseScriptComponent implements GameView {
 
   private game: Game | null = null
   private mapFlow: MapFlow | null = null
+  /** the map menu is open (the game waits) */
+  private inMenu = false
   private sounds: Partial<Record<Sfx, AudioComponent>> = {}
   private needsPlacement = true
   private frames = 0
@@ -157,9 +159,22 @@ export class MarsMain extends BaseScriptComponent implements GameView {
       this.startGame(data, mats, models, this.randomTerrain())
       return
     }
-    // first the map: nothing of the game shows until it is chosen
+    this.openMapMenu(data, mats, models, inPreview)
+  }
+
+  /**
+   * The Random Terrain / Real Space choice: at the start, and from the sign's Main menu button.
+   * Nothing of the game shows until a map is chosen.
+   */
+  private openMapMenu(data: GameData, mats: MaterialSet, models: ModelLibrary, inPreview: boolean): void {
     this.signUI.getSceneObject().enabled = false
     this.needsPlacement = false
+    this.game?.clear()
+    if (this.mapFlow) {
+      this.mapFlow.reopen()
+      this.inMenu = true
+      return
+    }
     this.mapFlow = new MapFlow({
       root: this.root,
       board: this.board,
@@ -170,12 +185,21 @@ export class MarsMain extends BaseScriptComponent implements GameView {
       boardDistance: this.boardDistance,
       boardBelowEyes: this.boardBelowEyes,
       onDone: (board) => {
-        this.mapFlow = null
+        this.inMenu = false
         this.signUI.getSceneObject().enabled = true
         this.needsPlacement = !board // a real board already stands on its surface
-        this.startGame(data, mats, models, board ?? this.randomTerrain())
+        this.frames = 0
+        const map = board ?? this.randomTerrain()
+        if (this.game) {
+          this.game.newGame(map)
+          this.signUI.setRealBoard(!!this.game.layout.real)
+          print(`MarsMain: back from the menu on ${this.game.mapName}`)
+        } else {
+          this.startGame(data, mats, models, map)
+        }
       },
     })
+    this.inMenu = true
   }
 
   /** The first map of "Random Terrain": Map Seed, or a random number (or the classic map). */
@@ -205,6 +229,7 @@ export class MarsMain extends BaseScriptComponent implements GameView {
     this.signUI.onNewGame.add(() => this.newGame())
     this.signUI.onRetry.add(() => this.game?.restart())
     this.signUI.onRecenter.add(() => (this.needsPlacement = true))
+    this.signUI.onMenu.add(() => this.openMapMenu(data, mats, models, global.deviceInfoSystem.isEditor()))
     this.choiceUI.onPickHand.add((i) => this.game?.progress.pickHand(i))
     this.choiceUI.onContinue.add(() => this.game?.progress.closeNotice())
 
@@ -221,7 +246,7 @@ export class MarsMain extends BaseScriptComponent implements GameView {
   }
 
   private update(): void {
-    if (this.mapFlow) {
+    if (this.mapFlow && this.inMenu) {
       this.mapFlow.update(Math.min(getDeltaTime(), 0.1))
       return
     }

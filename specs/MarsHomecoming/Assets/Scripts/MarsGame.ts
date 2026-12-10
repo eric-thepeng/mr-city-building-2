@@ -311,6 +311,25 @@ export class Game {
 
   /** A new game on the same map. */
   restart(): void {
+    this.clearRound()
+    this.progress.reset()
+    this.cancelAllBadges()
+    this.hand.dealRandom()
+  }
+
+  /**
+   * Takes everything off the board while the map menu is open (the sign's Main menu button).
+   * newGame(map) builds the chosen map and deals again.
+   */
+  clear(): void {
+    this.clearRound()
+    this.progress.reset()
+    this.unloadMap()
+    this.map = null
+  }
+
+  /** Removes the hand and what was built, and puts the clouds back. */
+  private clearRound(): void {
     for (const b of [...this.buildings]) {
       if (!b.isResource) {
         b.dispose()
@@ -334,9 +353,6 @@ export class Game {
       c.depleted = false
       c.canScore = true
     }
-    this.progress.reset()
-    this.cancelAllBadges()
-    this.hand.dealRandom()
   }
 
   addBuilding(b: Building): void {

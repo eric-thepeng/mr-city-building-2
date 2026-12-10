@@ -3,7 +3,7 @@
 // New game / Retry / Recenter buttons and the map's name. Port of the MoneyManager label +
 // Progress sign labels (mapLabel) + the in-world buttons in webxr/src/main.js.
 // Public API: setBudget, setScore, setMessage, setMapName, setRealBoard, budgetWorldPosition;
-// events onNewGame, onRetry, onRecenter.
+// events onNewGame, onRetry, onRecenter, onMenu (back to the Random Terrain / Real Space choice).
 // Must not: hold game state (MarsMain pushes it in).
 
 import Event from "InteractionKit.lspkg/Utils/Event"
@@ -29,6 +29,8 @@ const PALE = new vec4(0.812, 0.914, 1, 1)
 const DARK = new vec4(0.106, 0.106, 0.106, 1)
 const BUTTON_GAP = 1.2
 const MAP_COLOR = new vec4(1, 0.851, 0.722, 1)
+/** The height the Main menu row adds to the sign (the row and the column's gap). */
+const menuRowHeight = (bs: vec2) => bs.y + 0.6
 
 @component
 export class MarsSignUI extends BaseScriptComponent {
@@ -47,6 +49,7 @@ export class MarsSignUI extends BaseScriptComponent {
   readonly onNewGame = new Event<void>()
   readonly onRetry = new Event<void>()
   readonly onRecenter = new Event<void>()
+  readonly onMenu = new Event<void>()
 
   private frame: Frame
   private message: Text
@@ -63,7 +66,7 @@ export class MarsSignUI extends BaseScriptComponent {
     const host = this.getSceneObject()
     this.frame = makeFixedFrame(host)
     const content = contentHost(host)
-    const col = flexColumn(content, w, 16.6, {gap: 0.6, justify: FlexJustify.Center, align: FlexAlign.Center})
+    const col = flexColumn(content, w, 16.6 + menuRowHeight(this.buttonSize), {gap: 0.6, justify: FlexJustify.Center, align: FlexAlign.Center})
     this.message = dynamicText(col, "", "Callout", w, 2, DARK)
     const bg = this.message.backgroundSettings
     bg.enabled = false
@@ -80,10 +83,13 @@ export class MarsSignUI extends BaseScriptComponent {
     addButton(row, "New game", bw, bs.y, () => this.onNewGame.invoke(), style)
     this.retry = addButton(row, "Retry", bw, bs.y, () => this.onRetry.invoke(), style).button
     this.recenter = addButton(row, "Recenter", bw, bs.y, () => this.onRecenter.invoke(), style).button
+    // Specs only: back to the map choice (Random Terrain / Real Space), on its own row
+    const menuRow = flexRow(col, w, bs.y, {justify: FlexJustify.Center, align: FlexAlign.Center})
+    addButton(menuRow, "Main menu", Math.min(w, bw * 1.5), bs.y, () => this.onMenu.invoke(), style)
     this.mapName = dynamicText(col, "", "Caption", w, 1.4, MAP_COLOR)
     this.frame.onInitialized.add(() => {
       this.frame.margin = 1.2
-      this.frame.innerSize = new vec2(w + 2, 18)
+      this.frame.innerSize = new vec2(w + 2, 18 + menuRowHeight(bs))
     })
   }
 

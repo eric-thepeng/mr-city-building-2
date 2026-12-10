@@ -7,7 +7,7 @@
 // Must not: decide hands, milestones or UI layout (MarsGame / MarsProgress do).
 // Size reason: deliberately large, a 1:1 port of one WebXR class kept whole so it diffs against webxr/src/game.js.
 
-import {Interactable} from "InteractionKit.lspkg/Components/Interaction/Interactable/Interactable"
+import {Interactable, TargetingPriority} from "InteractionKit.lspkg/Components/Interaction/Interactable/Interactable"
 import {
   InteractableManipulation,
   RotationAxis,
@@ -42,6 +42,18 @@ const WHITE = rgba("#ffffff")
 const ROOM_TOLERANCE = 0.035
 /** Real boards: how much of a resource node's height sinks into the surface. */
 const NODE_SINK = 0.12
+// Specs aims far targets with one thin hand ray (SIK 4.0 has no spherecast fallback), and a
+// building is only a few cm wide at arm's length. The grab and hover boxes are therefore larger
+// than the model (game units; 0.01 = 0.5 cm). They are only for pointing: carrying and placing use
+// the model's own box and collision layers.
+/** added on every side of a hand building's grab box */
+const GRAB_PAD = 0.02
+/** a hand building's grab box is at least this wide and deep (hand row spacing is 0.15) */
+const GRAB_MIN_SIDE = 0.12
+/** and at least this tall */
+const GRAB_MIN_HEIGHT = 0.1
+/** added on every side of a resource node's hover box */
+const HOVER_PAD = 0.012
 
 interface Beam {
   anchor: vec3
@@ -108,6 +120,7 @@ export class Building {
   private detect: SceneObject | null = null
   private grab: SceneObject | null = null
   private manip: InteractableManipulation | null = null
+  private grabTarget: Interactable | null = null
   private hoverObj: SceneObject | null = null
   private initialPos: vec3
   private initialRot: quat
@@ -220,14 +233,21 @@ export class Building {
   }
 
   // --- InteractionKit wiring --------------------------------------------
-  private colliderChild(name: string): SceneObject {
+  private colliderChild(name: string, pad: number, minSide = 0, minHeight = 0): SceneObject {
     const b = this.localBox
+    const cx = (b[0] + b[3]) / 2
+    const cz = (b[2] + b[5]) / 2
+    const sx = Math.max(b[3] - b[0] + 2 * pad, minSide)
+    const sz = Math.max(b[5] - b[2] + 2 * pad, minSide)
+    // grows upwards from the model's base (the ray usually comes from above)
+    const sy = Math.max(b[4] - b[1] + 2 * pad, minHeight)
+    const bottom = b[1] - pad
     const o = global.scene.createSceneObject(name)
     o.setParent(this.root)
-    o.getTransform().setLocalPosition(new vec3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2))
+    o.getTransform().setLocalPosition(new vec3(cx, bottom + sy / 2, cz))
     const collider = o.createComponent("Physics.ColliderComponent") as ColliderComponent
     const shape = Shape.createBoxShape()
-    shape.size = new vec3(b[3] - b[0], b[4] - b[1], b[5] - b[2])
+    shape.size = new vec3(sx, sy, sz)
     collider.shape = shape
     collider.fitVisual = false
     collider.debugDrawEnabled = this.game.debugColliders
@@ -236,9 +256,11 @@ export class Building {
 
   /** Hand buildings: pinch up close or point and pinch to carry them (yaw only, no scaling). */
   private makeGrabTarget(): void {
-    const o = this.colliderChild("Grab")
+    const o = this.colliderChild("Grab", GRAB_PAD, GRAB_MIN_SIDE, GRAB_MIN_HEIGHT)
     const interactable = o.createComponent(Interactable.getTypeName()) as Interactable
     interactable.targetingMode = 3 // direct (near pinch) + indirect (ray)
+    // a building that can be picked up wins over a node or finished building the ray also crosses
+    interactable.targetingPriority = TargetingPriority.High
     const manip = o.createComponent(InteractableManipulation.getTypeName()) as InteractableManipulation
     manip.setManipulateRoot(this.rootT)
     manip.setCanScale(false)
@@ -252,12 +274,13 @@ export class Building {
     interactable.onHoverEnter.add(() => this.setHovered(true))
     interactable.onHoverExit.add(() => this.setHovered(false))
     this.grab = o
+    this.grabTarget = interactable
     this.manip = manip
   }
 
   /** Resource nodes: pointing at them shows what they are and who earns next to them. */
   private makeHoverTarget(): void {
-    const o = this.colliderChild("Hover")
+    const o = this.colliderChild("Hover", HOVER_PAD)
     const interactable = o.createComponent(Interactable.getTypeName()) as Interactable
     interactable.targetingMode = 3
     interactable.onHoverEnter.add(() => this.setHovered(true))
@@ -279,6 +302,8 @@ export class Building {
       const carry = this.grabbable || this.state === State.ONGOING
       const want = carry || this.state === State.COMPLETE
       if (this.grab.enabled !== want) this.grab.enabled = want
+      const priority = carry ? TargetingPriority.High : TargetingPriority.Normal
+      if (this.grabTarget && this.grabTarget.targetingPriority !== priority) this.grabTarget.targetingPriority = priority
       if (this.manip && this.manip.enabled !== carry) {
         this.manip.setCanTranslate(carry)
         this.manip.setCanRotate(carry)

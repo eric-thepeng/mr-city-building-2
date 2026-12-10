@@ -14,9 +14,12 @@ export interface SurfaceHit {
 
 export interface SurfaceSource {
   readonly available: boolean
+  /** Aiming starts: only single hits are needed. */
   start(): void
+  /** Scan Here was pressed: from now on the surface is mapped (castDown). */
+  beginMapping(): void
   stop(): void
-  /** The surface the player is looking at. */
+  /** The surface the player is looking at (may be the answer to an earlier call: World Query is asynchronous). */
   aim(from: vec3, direction: vec3): SurfaceHit | null
   /** The first upward-facing surface on a straight-down ray. */
   castDown(from: vec3, to: vec3): SurfaceHit | null
@@ -26,29 +29,92 @@ const AIM_RANGE = 350
 /** A surface facing at least this much upwards can hold something. */
 const UP_FACING = 0.25
 
-/** The real thing: Specs' World Mesh. */
+/** World Query answers older than this (seconds) no longer count as a hit. */
+const AIM_STALE = 0.5
+
+/**
+ * The real thing on Specs. Aiming uses only the World Query hit test (depth map, asynchronous,
+ * smoothed by its filter), which is cheap and steady. The World Mesh is built only once Scan Here
+ * is pressed: the scan casts its many rays into it.
+ */
 export class WorldMeshSource implements SurfaceSource {
+  private session: HitTestSession | null = null
+  private triedSession = false
+  private lastHit: SurfaceHit | null = null
+  private lastHitTime = -Infinity
+  private pending = false
+
   constructor(private tracking: DeviceTracking | null) {}
 
+  /**
+   * Only needs Device Tracking. `sceneReconstructionSupported` is not a reliable answer on Specs
+   * (it can read false before world-mesh tracking is on), so it is logged but not required: the
+   * aim step gives up instead if the mesh never returns a hit.
+   */
   get available(): boolean {
+    if (!this.tracking) return false
     try {
-      return !!this.tracking && this.tracking.worldTrackingCapabilities.sceneReconstructionSupported
-    } catch {
-      return false
+      print(`MarsRoomScan: sceneReconstructionSupported = ${this.tracking.worldTrackingCapabilities.sceneReconstructionSupported}`)
+    } catch (e) {
+      print(`MarsRoomScan: worldTrackingCapabilities failed: ${e}`)
     }
+    return true
   }
 
   start(): void {
-    if (this.tracking) this.tracking.worldOptions.enableWorldMeshesTracking = true
+    this.lastHit = null
+    this.lastHitTime = -Infinity
+    this.pending = false
+    if (!this.triedSession) {
+      this.triedSession = true
+      try {
+        const module = require("LensStudio:WorldQueryModule") as WorldQueryModule
+        const options = HitTestSessionOptions.create()
+        options.filter = true
+        this.session = module.createHitTestSessionWithOptions(options)
+      } catch (e) {
+        print(`MarsRoomScan: World Query unavailable, aiming at the World Mesh: ${e}`)
+        this.session = null
+      }
+    }
+    this.session?.start()
+    // no World Query: aiming needs the mesh from the start
+    if (!this.session) this.enableMesh(true)
+  }
+
+  beginMapping(): void {
+    this.session?.stop()
+    this.pending = false
+    this.enableMesh(true)
+  }
+
+  private enableMesh(on: boolean): void {
+    if (this.tracking) this.tracking.worldOptions.enableWorldMeshesTracking = on
   }
 
   stop(): void {
-    if (this.tracking) this.tracking.worldOptions.enableWorldMeshesTracking = false
+    this.enableMesh(false)
+    this.session?.stop()
+    this.pending = false
   }
 
   aim(from: vec3, direction: vec3): SurfaceHit | null {
-    const hits = WorldRaycast.raycastWorldMesh(from, from.add(direction.uniformScale(AIM_RANGE)))
-    return hits.length ? {position: hits[0].position, normal: hits[0].normal} : null
+    const to = from.add(direction.uniformScale(AIM_RANGE))
+    if (!this.session) {
+      const hits = WorldRaycast.raycastWorldMesh(from, to)
+      return hits.length ? {position: hits[0].position, normal: hits[0].normal} : null
+    }
+    // one query in flight at a time; the answer arrives within a frame or two
+    if (!this.pending) {
+      this.pending = true
+      this.session.hitTest(from, to, (hit) => {
+        this.pending = false
+        if (!hit) return
+        this.lastHit = {position: hit.position, normal: hit.normal}
+        this.lastHitTime = getTime()
+      })
+    }
+    return getTime() - this.lastHitTime <= AIM_STALE ? this.lastHit : null
   }
 
   castDown(from: vec3, to: vec3): SurfaceHit | null {
@@ -74,7 +140,7 @@ const TEST_BOXES: TestBox[] = [
   {r: 5, f: -17, w: 14, d: 12, h: 18}, // a box
 ]
 /** Half size of the test table in cm: a little larger than the board. */
-const TEST_TABLE = {r: 40, f: 34}
+const TEST_TABLE = {r: 48, f: 42}
 
 /** Preview has no depth: a table with three objects in front of the camera, with a little noise. */
 export class TestRoomSource implements SurfaceSource {
@@ -92,6 +158,7 @@ export class TestRoomSource implements SurfaceSource {
   }
 
   start(): void {}
+  beginMapping(): void {}
   stop(): void {}
 
   aim(): SurfaceHit {
@@ -122,12 +189,10 @@ const KEEP = 5
 const RAY_TOP = 0.7
 const RAY_BOTTOM = -0.2
 const MIN_SCAN_TIME = 4
-const MAX_SCAN_TIME = 14
-/** Done early once this share of the grid is seen... */
-const GOOD_COVERAGE = 0.9
-/** ...or once nothing new has been seen for this long, with enough of it mapped. */
-const STALE_TIME = 3
-const STALE_COVERAGE = 0.4
+/** The scan ends by itself once this share of the grid is seen. */
+const DONE_COVERAGE = 0.95
+/** From this share on, the player may play on what is mapped (Play As Is). */
+const PLAYABLE_COVERAGE = 0.4
 /** Hits needed before a grid point counts as seen. */
 const MIN_HITS = 2
 /** Differences smaller than this (1.5 cm) are noise: the surface is flat there. */
@@ -153,7 +218,6 @@ export class RoomScanner {
   private next = 0
   private seen = 0
   private elapsed = 0
-  private lastNew = 0
 
   constructor(private source: SurfaceSource, private board: SceneObject, width: number, depth: number) {
     this.nx = Math.round(width / STEP) + 1
@@ -188,12 +252,14 @@ export class RoomScanner {
       this.hits[c]++
       if (this.hits[c] === MIN_HITS) {
         this.seen++
-        this.lastNew = this.elapsed
       }
     }
-    if (this.elapsed < MIN_SCAN_TIME) return false
-    if (this.coverage >= GOOD_COVERAGE || this.elapsed >= MAX_SCAN_TIME) return true
-    return this.coverage >= STALE_COVERAGE && this.elapsed - this.lastNew >= STALE_TIME
+    return this.elapsed >= MIN_SCAN_TIME && this.coverage >= DONE_COVERAGE
+  }
+
+  /** Enough is mapped to play on it (Play As Is). */
+  get playable(): boolean {
+    return this.coverage >= PLAYABLE_COVERAGE
   }
 
   /** The surface as seen so far (also used to draw the grid while scanning). */
