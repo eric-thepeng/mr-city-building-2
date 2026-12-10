@@ -1,16 +1,18 @@
 // MarsGame — the game rules around the buildings. Port of `Game`, `MoneyManager` and
 // `HandManager` in webxr/src/game.js (Unity: MoneyManager.cs, HandManager.cs).
-// Owns: the budget, the hand, the list of buildings and resource nodes, ice clouds (used up by
+// Owns: the map on the board (generated, classic or a scanned real board; loadMap swaps it),
+// the budget, the hand, the list of buildings and resource nodes, ice clouds (used up by
 // Weather Stations, re-forming after 3 builds), tweens, the dust ring, gas puffs, tooltips and
 // flying scores. Pushes state to a GameView (implemented by MarsMain over the UI modules).
 // Must not: create panels or buttons (MarsSignUI / MarsChoiceUI do).
 // Size reason: deliberately large, the port of Game + MoneyManager + HandManager kept together so it diffs against webxr/src/game.js.
 
 import {Building, CM_PER_UNIT, State} from "./MarsBuilding"
-import {GameData, HandPreset, Heightfield, displayName} from "./MarsData"
+import {BoardLayout, GameData, HandPreset, Heightfield, displayName} from "./MarsData"
+import {GeneratedBoard, generateBoard, randomSeed} from "./MarsMapGen"
 import {ModelLibrary} from "./MarsModels"
 import {GasPuffs} from "./MarsMeshes"
-import {buildTerrainMesh} from "./MarsTerrain"
+import {buildGeneratedTerrain, buildTerrainMesh} from "./MarsTerrain"
 import {ChoiceState, Progress} from "./MarsProgress"
 import {WorldLabel, rgba} from "./MarsLabelsUI"
 import {ScoreCard} from "./MarsScoreCardUI"
@@ -34,10 +36,15 @@ export interface GameView {
   setScore(score: number, untilText: string): void
   setMessage(text: string | null, kind: "info" | "over"): void
   showChoice(state: ChoiceState | null): void
+  /** a map was loaded: its name for the sign ("Map #4821") and where the sign floats (game units) */
+  setMap(name: string, signPosition: vec3): void
   /** world position the flying scores travel to (the budget sign) */
   budgetWorldPosition(): vec3
   sfx(name: Sfx): void
 }
+
+/** A map number (generated), "classic" (the hand-made board.json), or a board scanned from the real space. */
+export type MapId = number | "classic" | BoardLayout
 
 export interface SharedMeshes {
   beam: RenderMesh
@@ -125,17 +132,21 @@ interface Reform {
 }
 
 export class Game {
-  readonly heightfield: Heightfield
+  /** the map being played (see loadMap) */
+  map: MapId | null = null
+  /** its layout: heightfield and resource nodes */
+  layout!: BoardLayout
+  heightfield!: Heightfield
   readonly buildings: Building[] = []
   readonly money: MoneyManager
   readonly hand: HandManager
   readonly progress: Progress
-  readonly boardTop: number
+  boardTop = 0
   /** what "height" is measured from (a building standing on the valley floor is at 0) */
-  readonly groundBase: number
+  groundBase = 0
   /** hand row: just outside the near (+z) edge, a little above the terrain there */
-  readonly spawnCenter: vec3
-  readonly signPosition: vec3
+  spawnCenter = vec3.zero()
+  signPosition = vec3.zero()
   over = false
   time = 0
   debugColliders = false
@@ -144,6 +155,9 @@ export class Game {
   private clouds: Building[] = []
   private reforms: Reform[] = []
   private gas: GasPuffs | null = null
+  private terrain: SceneObject | null = null
+  private merged: SceneObject | null = null
+  private gasObject: SceneObject | null = null
   private infoCard: ScoreCard
   private nodePanel: WorldLabel
   private tipOwner: Building | null = null
@@ -152,6 +166,7 @@ export class Game {
   /**
    * @param board  scaled board object (CM_PER_UNIT cm per game unit); buildings live under it
    * @param uiRoot unscaled sandbox root (cm); flying scores live under it
+   * @param map    the first map (data.board is the classic one)
    */
   constructor(
     readonly data: GameData,
@@ -160,8 +175,28 @@ export class Game {
     readonly board: SceneObject,
     readonly uiRoot: SceneObject,
     readonly view: GameView,
+    map: MapId,
   ) {
-    this.heightfield = new Heightfield(data.board.heightfield)
+    this.infoCard = new ScoreCard(board, CM_PER_UNIT, {material: models.mats.cardBg, lineCm: 0.85, color: rgba("#121e34", 0.96), billboard: true, order: 30}, "InfoCard")
+    this.nodePanel = new WorldLabel(board, CM_PER_UNIT, {height: 0.85, fg: rgba("#1b2030"), bg: rgba("#ffffff", 0.92), align: "left", renderOrder: 12}, "NodePanel")
+
+    this.money = new MoneyManager(this, data.startingMoney)
+    this.progress = new Progress(this)
+    this.hand = new HandManager(this)
+    this.loadMap(map)
+  }
+
+  /**
+   * Builds a map on the board in place of the one there: terrain, heightfield, resource nodes
+   * (and what is drawn for them), and everything placed by the terrain's height. Port of
+   * Game.loadMap in webxr/src/game.js; a scanned real board (Specs only) has no terrain.
+   */
+  loadMap(map: MapId): void {
+    this.unloadMap()
+    this.map = map
+    const layout = typeof map === "number" ? generateBoard(map) : map === "classic" ? this.data.board : map
+    this.layout = layout
+    this.heightfield = new Heightfield(layout.heightfield)
     const hf = this.heightfield
     let maxH = 0
     let minH = Infinity
@@ -174,32 +209,29 @@ export class Game {
     this.boardTop = maxH
     this.groundBase = minH + 0.02
     // (on a real board the row is just above the surface, whatever stands near the front)
-    this.spawnCenter = new vec3(0, data.board.real ? 0.1 : nearH + 0.08, data.board.depth / 2 + 0.12)
+    this.spawnCenter = new vec3(0, layout.real ? 0.1 : nearH + 0.08, layout.depth / 2 + 0.12)
     // budget sign floating over the far edge of the sandbox
     // (a tall real object must not send it out of view)
-    const signBase = data.board.real ? Math.min(maxH, 0.3) : maxH
-    this.signPosition = new vec3(0, signBase + 0.32, -data.board.depth / 2 - 0.02)
-
-    this.infoCard = new ScoreCard(board, CM_PER_UNIT, {material: models.mats.cardBg, lineCm: 0.85, color: rgba("#121e34", 0.96), billboard: true, order: 30}, "InfoCard")
-    this.nodePanel = new WorldLabel(board, CM_PER_UNIT, {height: 0.85, fg: rgba("#1b2030"), bg: rgba("#ffffff", 0.92), align: "left", renderOrder: 12}, "NodePanel")
-
-    this.money = new MoneyManager(this, data.startingMoney)
-    this.progress = new Progress(this)
-    this.hand = new HandManager(this)
+    const signBase = layout.real ? Math.min(maxH, 0.3) : maxH
+    this.signPosition = new vec3(0, signBase + 0.32, -layout.depth / 2 - 0.02)
 
     // terrain (on a scanned board the real surface is the terrain)
-    if (!data.board.real) {
-      const terrain = models.instance("terrain", board)
-      models.forEachVisual(terrain, (v) => {
+    const models = this.models
+    const mats = models.mats.regular
+    if (typeof map === "number") {
+      this.terrain = buildGeneratedTerrain(layout as GeneratedBoard, this.board, mats.Terrain, mats.SandboxWall)
+    } else if (!layout.real) {
+      this.terrain = models.instance("terrain", this.board)
+      models.forEachVisual(this.terrain, (v) => {
         // flat-shaded faces and rock bands on the walls, as in WebXR
-        if (v.mainMaterial === models.mats.regular.Terrain) v.mesh = buildTerrainMesh(v.mesh)
+        if (v.mainMaterial === mats.Terrain) v.mesh = buildTerrainMesh(v.mesh)
       })
     }
     // resource nodes, crystal veins and ice clouds
-    for (const res of data.board.resources) this.addBuilding(new Building(this, res.type, {resource: res}))
-    models.mergeStatic(
+    for (const res of layout.resources) this.addBuilding(new Building(this, res.type, {resource: res}))
+    this.merged = models.mergeStatic(
       this.buildings.filter((b) => !b.isAir).map((b) => b.model),
-      board,
+      this.board,
     )
     this.clouds = this.buildings.filter((b) => b.isAir)
     this.clouds.forEach((c, i) => {
@@ -211,11 +243,46 @@ export class Game {
     if (vents.length) {
       this.gas = new GasPuffs(vents)
       const o = global.scene.createSceneObject("GasPuffs")
-      o.setParent(board)
+      o.setParent(this.board)
       const v = o.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
       v.mesh = this.gas.mesh
       v.mainMaterial = models.mats.gas
+      this.gasObject = o
     }
+    this.view.setMap(this.mapName, this.signPosition)
+  }
+
+  get mapName(): string {
+    const map = this.map
+    return map === "classic" ? "Classic map" : typeof map === "number" ? `Map #${map}` : "Real Space"
+  }
+
+  /** Takes the current map off the board and frees what was built for it. */
+  private unloadMap(): void {
+    if (this.map === null) return
+    this.hideTip(null)
+    for (const t of this.tweens) t.dispose?.()
+    this.tweens.length = 0
+    for (const r of this.reforms) this.removeGhost(r)
+    this.reforms.length = 0
+    for (const b of this.buildings) b.dispose()
+    this.buildings.length = 0
+    this.clouds = []
+    for (const o of [this.terrain, this.merged, this.gasObject]) o?.destroy()
+    this.terrain = this.merged = this.gasObject = null
+    this.gas = null
+  }
+
+  /** A new game on a new map (or on the given one). The classic map and a real board stay as they are. */
+  newGame(map: MapId | null = null): void {
+    let next = map
+    if (next === null && typeof this.map === "number") {
+      do {
+        next = randomSeed()
+      } while (next === this.map)
+    }
+    if (next !== null && next !== this.map) this.loadMap(next)
+    this.restart()
   }
 
   /**
@@ -242,6 +309,7 @@ export class Game {
     this.progress.gameOver()
   }
 
+  /** A new game on the same map. */
   restart(): void {
     for (const b of [...this.buildings]) {
       if (!b.isResource) {

@@ -13,7 +13,7 @@ metaInfo:
     []
   tags:
     []
-  lensName: Untitled
+  lensName: Mars Homecoming
   lensDescriptors:
     - AI_MUTATED
   lensApplicableContext:
@@ -47,8 +47,8 @@ metaInfo:
     build: 0
   documentId: de1cd972-16eb-4669-931b-f2a626f8741e
   originalDocumentId: 4492aa5f-47e4-4abe-9643-7d6f708b0869
-  packageId: ""
-  packageVersion: ""
+  packageId: com.marshomecoming.lens
+  packageVersion: 1.0.0
   spkPrivilegeLevel: Generic
   gluboEnabled: false
 targetPlatform: Spectacles

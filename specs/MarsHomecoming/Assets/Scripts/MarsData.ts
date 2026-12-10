@@ -40,6 +40,8 @@ export interface Pack {
 export interface ResourceDef {
   index: number
   type: string
+  /** generated maps: the baked model it uses (resource_<model>); the classic map's nodes use their index */
+  model?: number
   vfx?: boolean
   air?: boolean
   /** position in board space (game units) */

@@ -16,17 +16,22 @@ appears about 75 cm ahead and 45 cm below your eyes, so look down in Preview. Wi
 and drag a building in the hand row (SIK's mouse interactor), point at resource nodes for tooltips,
 and click the cards and buttons. On Specs: pinch a building up close or point and pinch from afar.
 
-### Two maps
+### Choose your terrain
 
 On Specs the game opens with a choice:
 
-- **Mars Map**: the built-in sandbox, as in the WebXR version.
+- **Random Terrain**: a generated Mars map, as in the WebXR version: valley floor, 2 or 3 mesas (some
+  with a ledge) with canyons between them, up to 2 rock pillars, ore patches, groups of gas vents,
+  crystal veins on the walls and ice clouds. *New game* makes a new map, *Retry* plays the same one
+  again, and the budget sign shows its number ("Map #4821"). The same number always gives the same map,
+  in the Lens and on the web (`?seed=4821`).
 - **Real Space**: look at a table or the floor, press *Scan Here*, and look around for a few seconds.
   The surface becomes the board. Real objects are terrain: buildings can't go through them, and support
   beams can stand on them. Ore appears at their foot, crystal on top, gas in the open and ice clouds
-  above. The scan runs once per launch and is not saved; *New game* keeps the same scan.
+  above. The scan runs once per launch and is not saved; *New game* keeps the same scan (there is no
+  Retry or Recenter on a real board).
 
-Lens Studio Preview has no depth, so it starts directly on the Mars map. To try the whole flow there,
+Lens Studio Preview has no depth, so it starts directly on random terrain. To try the whole flow there,
 turn on **Preview Map Menu**: Real Space then scans a test table with three objects.
 
 The Inspector of the `MarsHomecoming` object has the settings:
@@ -38,7 +43,9 @@ The Inspector of the `MarsHomecoming` object has the settings:
 | Debug Colliders | off | draws the grab and hover boxes |
 | Start With Choice | off | debug: start at the first milestone (pack card, then the hand choice) |
 | First Hand | empty | debug: deal this hand preset first, e.g. `Skywatch_01` |
-| Preview Map Menu | off | Preview only: show the Mars Map / Real Space menu (Specs always show it) |
+| Preview Map Menu | off | Preview only: show the Random Terrain / Real Space menu (Specs always show it) |
+| Map Seed | 0 | Random Terrain starts on this map number (WebXR `?seed=`); 0 = a random 4-digit number |
+| Classic Map | off | Random Terrain plays the hand-made map instead (WebXR `?map=classic`); New game keeps it |
 | Sounds | `GeneratedSFX/Mars*.wav` | build, fail, coin, milestone, cloud |
 
 ## How it maps to the WebXR version
@@ -53,6 +60,9 @@ inside the board are in the same game units (Unity metres); the `Board` object i
 | `expansion.js` (`mergeExpansion`) + `assets.js` `Heightfield` | `MarsData.ts` (reads the same three JSON files as JsonAssets) |
 | `assets.js` `AssetLibrary` (models from `world.glb`, materials) | `MarsModels.ts` `ModelLibrary` + `Assets/Materials/MH_*.mat` |
 | `assets.js` terrain `flatShading` + `addRockStrata` | `MarsTerrain.ts` (face normals) + `Assets/Textures/terrain_strata.png` (from `tools/gen-strata.py`) |
+| `mapgen.js` (`generateBoard`, `randomSeed`) | `MarsMapGen.ts`, line by line (same random sequence: a map number gives the same map) |
+| `terrain.js` (`buildTerrain`: grid triangles, side walls) | `MarsTerrain.ts` `buildGeneratedTerrain`, then the same flat shading and bands as the classic terrain |
+| `Game.loadMap` / `unloadMap` / `newGame` / `mapName` | the same methods in `MarsGame.ts`; a scanned real board is one more kind of map |
 | `Building` (states, beams, cost, overlap, scoring, badges, pop) | `MarsBuilding.ts` |
 | `collision.js` (layer boxes that follow each model, overlap and push-out) | `MarsCollision.ts` |
 | `Game`, `MoneyManager`, `HandManager`, clouds, dust ring, flying scores, `Game.carry` | `MarsGame.ts` |
@@ -63,7 +73,7 @@ inside the board are in the same game units (Unity metres); the `Board` object i
 | `input.js` `MouseInput` | SIK's mouse interactor in Preview |
 | `ui.js` `Label` (canvas labels) | `MarsLabelsUI.ts` `WorldLabel` (Lens Text with a background, turned to the camera) |
 | `ui.js` `Label.setCard` (two-sided score cards) | `MarsScoreCardUI.ts` `ScoreCard`, drawn from the `CardBlock` lists that `MarsProgress.ts` makes |
-| Budget sign labels + in-world buttons | `MarsSignUI.ts` (UI Kit `Frame`, `Button`s) |
+| Budget sign labels (with `mapLabel`) + in-world buttons (New game, Retry, Recenter) | `MarsSignUI.ts` (UI Kit `Frame`, `Button`s) |
 | Choice panel (cards, pack card, Continue, 45° building models with score tips) | `MarsChoiceUI.ts` (UI Kit `Frame`, card `Button`s, Flex layout, `ScoreCard`) |
 | `makeAudio` (WebAudio tones) | `Assets/GeneratedSFX/Mars*.wav`, made by `tools/gen-sfx.js` with the same notes |
 | `data/game-data.json`, `expansion.json`, `board.json`, `world.glb`, `textures/` | `Assets/Data`, `Assets/Models`, `Assets/Textures` (copied by `tools/sync-data.ps1`; the two atlases are stored flipped, see below) |
@@ -75,8 +85,13 @@ card's tables, card buildings fixed at 45° with a score tip, a name tip on fini
 carried buildings that stop at the ground and at other buildings (collision follows each model in
 layers; the label shows only the cost). The carry limit runs on SIK's `onManipulationUpdate`, right
 after it moves the building to the hand, so the building never shows inside the terrain or a building.
-The game data follows `webxr-main` up to `c4a3652b` (balance version 1).
-Not ported, because they only apply to the desktop web page: the landing page, the Mars sky and fog,
+Map generation follows `webxr-main` up to `ede14c15` (procedurally generated maps: New game deals a
+new map, Retry keeps it), and the game data up to `c3416bc5` (balance version 2: Gas Extractor
+next to a gas vent +3 and detect distance 0.20, Wind Turbine +1 per 0.04 of height).
+`MarsMapGen.ts` was checked against `webxr/src/mapgen.js` in Node on every map number from 1000 to
+9999: the same resource nodes, heights, colours, stats and retries.
+Not ported, because they only apply to the desktop web page: the landing page and its New game / Retry
+buttons, the SEO metadata, favicon and share image (`7f32e498`), the Mars sky and fog,
 moving the camera with the mouse while carrying, and holding R / F to lift a building with the
 mouse. The choice panel's gold border is also not reproduced. Button hover and press states come from UI Kit.
 
@@ -87,7 +102,7 @@ mouse. The choice panel's gold border is also not reproduced. Button hover and p
 | `MarsMapFlow.ts` | The steps before a game: choose a map, aim, scan, retry or fall back to Mars |
 | `MarsMapUI.ts` | The panel for those steps |
 | `MarsRoomScan.ts` | Casts rays straight down through the World Mesh on a 4 cm grid, keeps the median of each point's last 5 hits, finds the base surface and fills small holes. Also holds the Preview test room |
-| `MarsRoomLayout.ts` | Places the same 51 resource nodes according to the scanned shape |
+| `MarsRoomLayout.ts` | Places the same 51 resource nodes as the classic map according to the scanned shape |
 
 The scan produces a normal `BoardLayout`, so beams, costs and scoring run unchanged. Only a real board
 adds the footprint check (`Heightfield.footprint`), hides the Mars terrain and removes Recenter.
@@ -96,7 +111,8 @@ adds the footprint check (`Heightfield.footprint`), hides the Mars terrain and r
 
 | | Source |
 |---|---|
-| All 12 buildings, 26 ore rocks, 9 crystal veins, 6 ice clouds, terrain and side walls | **The same meshes**: `webxr/data/world.glb`, unchanged |
+| All 12 buildings, 26 ore rocks, 9 crystal veins, 6 ice clouds, classic terrain and side walls | **The same meshes**: `webxr/data/world.glb`, unchanged. Generated maps pick their nodes from the same models |
+| Generated terrain | **Made at start** from the map's heightfield and colours, as `webxr/src/terrain.js` does |
 | Building textures | **The same two atlases**, flipped vertically: WebXR samples them with `flipY = true`, which Lens has no switch for (its material UV transform did not apply in the Specs Preview) |
 | Materials | **Rebuilt** as glTF materials with the WebXR colours and 45% texture glow |
 | Terrain faces and cliff rock bands | **Rebuilt** at start from the same mesh: per-face normals, bands from a lookup texture with the WebXR colours and spacing |
@@ -120,6 +136,9 @@ The WebXR data is the source of truth. After it changes (new buildings, scoring,
 ```powershell
 powershell -File specs/tools/sync-data.ps1
 ```
+
+The script copies from `webxr/` in the same checkout, so merge `webxr-main` into `specs-main` first.
+(Balance version 2 was copied from `webxr-main` by hand: only `expansion.json` changed.)
 
 New *buildings* also need their model in `world.glb` (the WebXR bake) and nothing else: the Lens
 finds `block_<Key>` by name. A new material name in the GLB needs an entry in `MATERIAL_KEYS`

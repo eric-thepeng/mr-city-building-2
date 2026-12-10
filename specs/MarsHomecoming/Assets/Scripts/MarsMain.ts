@@ -1,5 +1,6 @@
 // MarsMain — entry point of the Mars Homecoming Lens. Port of webxr/src/main.js.
-// Owns: loading the data and models, creating the Game, placing the sandbox ~75 cm ahead and
+// Owns: loading the data and models, the start menu (random terrain or the real space, see
+// MarsMapFlow), creating the Game on the chosen map, placing the sandbox ~75 cm ahead and
 // ~45 cm below the eyes facing the player (and again on Recenter), the per-frame loop, turning
 // the budget sign (yaw only), the choice panel and the labels towards the player, sound effects,
 // and adapting the UI modules to the GameView interface.
@@ -8,10 +9,11 @@
 
 import {MarsSignUI} from "./MarsSignUI"
 import {ChoiceView, MarsChoiceUI} from "./MarsChoiceUI"
-import {Game, GameView, Sfx} from "./MarsGame"
+import {Game, GameView, MapId, Sfx} from "./MarsGame"
 import {CM_PER_UNIT} from "./MarsBuilding"
 import {GameData, loadGameData} from "./MarsData"
 import {MapFlow} from "./MarsMapFlow"
+import {randomSeed} from "./MarsMapGen"
 import {MaterialSet, ModelLibrary} from "./MarsModels"
 import {cylinderMesh, ringMesh, sphereMesh} from "./MarsMeshes"
 import {WorldLabel} from "./MarsLabelsUI"
@@ -84,8 +86,16 @@ export class MarsMain extends BaseScriptComponent implements GameView {
   firstHand: string = ""
 
   @input
-  @hint("Preview: show the Mars Map / Real Space menu (Real Space scans a test room). Off = go straight to the Mars map. Specs always show the menu.")
+  @hint("Preview: show the Random Terrain / Real Space menu (Real Space scans a test room). Off = go straight to random terrain. Specs always show the menu.")
   previewMapMenu: boolean = false
+
+  @input
+  @hint("Random terrain starts on this map number (the WebXR ?seed=4821); 0 = a random one. New game always makes a new one.")
+  mapSeed: number = 0
+
+  @input
+  @hint("Random terrain plays the hand-made classic map instead (the WebXR ?map=classic)")
+  classicMap: boolean = false
   @ui.group_end
 
   @ui.separator
@@ -144,7 +154,7 @@ export class MarsMain extends BaseScriptComponent implements GameView {
     const models = new ModelLibrary(this.modelLibrary, mats)
     const inPreview = global.deviceInfoSystem.isEditor()
     if (inPreview && !this.previewMapMenu) {
-      this.startGame(data, mats, models)
+      this.startGame(data, mats, models, this.randomTerrain())
       return
     }
     // first the map: nothing of the game shows until it is chosen
@@ -162,35 +172,52 @@ export class MarsMain extends BaseScriptComponent implements GameView {
       onDone: (board) => {
         this.mapFlow = null
         this.signUI.getSceneObject().enabled = true
-        if (board) data.board = board
         this.needsPlacement = !board // a real board already stands on its surface
-        this.startGame(data, mats, models)
-        this.signUI.setCanRecenter(!board)
+        this.startGame(data, mats, models, board ?? this.randomTerrain())
       },
     })
   }
 
-  private startGame(data: GameData, mats: MaterialSet, models: ModelLibrary): void {
+  /** The first map of "Random Terrain": Map Seed, or a random number (or the classic map). */
+  private randomTerrain(): MapId {
+    if (this.classicMap) return "classic"
+    const seed = Math.floor(this.mapSeed)
+    return seed > 0 ? seed % 1e6 : randomSeed()
+  }
+
+  private startGame(data: GameData, mats: MaterialSet, models: ModelLibrary, map: MapId): void {
     const meshes = {beam: cylinderMesh(0.003, 6), sphere: sphereMesh(24, 12), ring: ringMesh(0.6, 24)}
-    const game = new Game(data, models, meshes, this.board, this.root, this)
+    const t0 = Date.now()
+    const game = new Game(data, models, meshes, this.board, this.root, this, map)
+    const ms = Date.now() - t0
     game.debugColliders = this.debugColliders
     game.progress.unlockAll = this.unlockAllPacks
     this.game = game
+    this.signUI.setRealBoard(!!game.layout.real)
 
-    // the sign over the far edge, the choice panel in the hand row
-    this.signUI.getSceneObject().getTransform().setLocalPosition(game.signPosition.uniformScale(CM_PER_UNIT))
+    // the choice panel in the hand row (the sign is placed by setMap)
     this.choiceUI.setModelMaker((key, parent) => {
       const object = models.instance(`block_${key}`, parent)
       return {object, box: models.localBox(object, parent)}
     })
     this.choiceUI.setScoreCards(mats.cardBg, (key) => game.progress.scoreCard(key))
-    this.signUI.onNewGame.add(() => this.game?.restart())
+    // New game: a new map (the classic map and a real board stay); Retry: the same map again
+    this.signUI.onNewGame.add(() => this.newGame())
+    this.signUI.onRetry.add(() => this.game?.restart())
     this.signUI.onRecenter.add(() => (this.needsPlacement = true))
     this.choiceUI.onPickHand.add((i) => this.game?.progress.pickHand(i))
     this.choiceUI.onContinue.add(() => this.game?.progress.closeNotice())
 
     game.start(this.startWithChoice, this.firstHand)
-    print(`MarsMain: started (${data.board.resources.length} resource nodes, ${Object.keys(data.blocks).length} building types, ${data.packs.length} packs)`)
+    print(`MarsMain: started on ${game.mapName} in ${ms} ms (${game.layout.resources.length} resource nodes, ${Object.keys(data.blocks).length} building types, ${data.packs.length} packs)`)
+  }
+
+  private newGame(): void {
+    const game = this.game
+    if (!game) return
+    const t0 = Date.now()
+    game.newGame()
+    print(`MarsMain: new game on ${game.mapName} in ${Date.now() - t0} ms (${game.layout.resources.length} resource nodes)`)
   }
 
   private update(): void {
@@ -250,6 +277,12 @@ export class MarsMain extends BaseScriptComponent implements GameView {
 
   setMessage(text: string | null, kind: "info" | "over"): void {
     this.signUI.setMessage(text, kind)
+  }
+
+  setMap(name: string, signPosition: vec3): void {
+    // the sign floats over the far edge of this map
+    this.signUI.getSceneObject().getTransform().setLocalPosition(signPosition.uniformScale(CM_PER_UNIT))
+    this.signUI.setMapName(name)
   }
 
   showChoice(state: ChoiceState | null): void {

@@ -1,4 +1,4 @@
-// MarsMapUI — the panel shown before a game starts: pick the Mars map or the real space, then
+// MarsMapUI — the panel shown before a game starts: pick random terrain or the real space, then
 // the prompts of the room scan (UI Kit Frame, a title, a body and up to two buttons).
 // Public API: show(title, body, first?, second?), setBody, setFirstEnabled, hide; events onFirst, onSecond.
 // Must not: run the scan or decide the steps (MarsMapFlow does).

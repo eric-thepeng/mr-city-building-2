@@ -1,4 +1,4 @@
-// MarsMapFlow — what happens before a game: pick the Mars map or the real space; for the real
+// MarsMapFlow — what happens before a game: pick random terrain or the real space; for the real
 // space, look at a table or the floor, scan it once, and hand the finished board to MarsMain.
 // Owns: the steps, the panel's position, the outline and grid drawn on the real surface.
 // Expects: the sandbox root and Board, the camera. Must not: create the Game (MarsMain does).
@@ -23,7 +23,7 @@ export interface MapFlowOptions {
   inPreview: boolean
   boardDistance: number
   boardBelowEyes: number
-  /** the chosen board: null = the Mars map */
+  /** the chosen board: null = random terrain (a generated Mars map) */
   onDone: (board: BoardLayout | null) => void
 }
 
@@ -42,7 +42,7 @@ const MIN_BELOW = 15
 const AIM_GRACE = 0.6
 const GRID_REFRESH = 0.5
 
-const MENU_BODY = "Mars Map: the built-in terrain.\nReal Space: scan the table or floor in front of you."
+const MENU_BODY = "Random Terrain: a new Mars map every game.\nReal Space: scan the table or floor in front of you."
 const AIM_BODY = "Look at a clear table or the floor.\nThe outline shows where the game will be."
 const AIM_WAIT = "Look around slowly so the glasses can see the surface."
 
@@ -122,7 +122,7 @@ export class MapFlow {
     this.clearSurface()
     this.outline.enabled = false
     const note = this.o.inPreview ? "\n(Preview has no depth: Real Space uses a test room.)" : ""
-    this.panel.show("Choose your map", MENU_BODY + note, "Mars Map", "Real Space")
+    this.panel.show("Choose your terrain", MENU_BODY + note, "Random Terrain", "Real Space")
   }
 
   private startAim(): void {
@@ -130,7 +130,7 @@ export class MapFlow {
     if (!this.source) this.source = this.makeSource()
     if (!this.source.available) {
       this.step = "failed"
-      this.panel.show("Real Space is not available", "This device can't map its surroundings.", "Mars Map")
+      this.panel.show("Real Space is not available", "This device can't map its surroundings.", "Random Terrain")
       return
     }
     this.source.start()
@@ -246,7 +246,7 @@ export class MapFlow {
     this.stopSource()
     this.clearSurface()
     this.outline.enabled = false
-    this.panel.show("Couldn't map this surface", "Try a clear, well-lit surface with some texture,\nor play on the Mars map.", "Try Again", "Mars Map")
+    this.panel.show("Couldn't map this surface", "Try a clear, well-lit surface with some texture,\nor play on random terrain.", "Try Again", "Random Terrain")
   }
 
   private finish(board: BoardLayout | null): void {

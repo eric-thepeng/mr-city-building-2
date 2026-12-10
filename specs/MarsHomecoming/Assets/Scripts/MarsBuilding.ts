@@ -93,6 +93,8 @@ export class Building {
   readonly layers: Layers
   /** the last carried position that cut into nothing (Game.carry) */
   freeSpot: vec3 | null = null
+  /** set once dispose() ran (a New game while it was held) */
+  disposed = false
   blockedBy: Building | null = null
   overlaps: Overlap | null = null
   // clouds
@@ -135,7 +137,8 @@ export class Building {
       this.rootT.setLocalPosition(opts.position ?? vec3.zero())
     }
 
-    this.modelName = resource ? `resource_${resource.index}` : `block_${key}`
+    // (a generated map's nodes name the baked model they use; the classic map's are their own)
+    this.modelName = resource ? `resource_${resource.model ?? resource.index}` : `block_${key}`
     this.model = game.models.instance(this.modelName, this.root)
     // collision follows the model in layers; the box below stays for grabbing
     this.layers = resource ? NO_LAYERS : game.layersFor(this.modelName, this.model, this.root)
@@ -150,7 +153,7 @@ export class Building {
     this.localBox = box
     this.top = box[4]
     // on a scanned surface, p.y is the ground: stand the rock on it
-    if (resource && !resource.air && game.data.board.real) {
+    if (resource && !resource.air && game.layout.real) {
       const placed = placedBox(box, this.rootT.getLocalPosition(), this.rootT.getLocalRotation())
       const p = this.rootT.getLocalPosition()
       this.rootT.setLocalPosition(new vec3(p.x, p.y + resource.p[1] - placed[1] - (placed[4] - placed[1]) * NODE_SINK, p.z))
@@ -300,7 +303,7 @@ export class Building {
   }
 
   onRelease(): void {
-    if (this.state !== State.ONGOING) return
+    if (this.disposed || this.state !== State.ONGOING) return // (the game restarted while it was held)
     if (this.detect) this.detect.enabled = false
     this.game.onGrabEnd(this)
     const money = this.game.money
@@ -569,6 +572,7 @@ export class Building {
   }
 
   dispose(): void {
+    this.disposed = true
     this.onHoverEnd()
     this.nameLabel?.destroy()
     this.badge.destroy()
