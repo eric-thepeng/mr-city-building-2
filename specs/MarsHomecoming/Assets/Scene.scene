@@ -7,6 +7,7 @@
     - !<own> f5d74682-203a-4970-81ea-9fa7b88c96bb
     - !<own> 3a6ee0df-4bf6-48a7-8921-1f7b1e8e7b9f
     - !<own> 2203979b-0820-46c1-a0b2-8c2146633453
+    - !<own> 9f516785-5bf3-433a-a596-22fe97ac4b81
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -4273,6 +4274,21 @@
     - !<own> 46ea93d6-d161-4453-9064-6ac11e1d6523
   Components:
     []
+- !<SceneObject/9f516785-5bf3-433a-a596-22fe97ac4b81>
+  PrefabRemaps:
+    []
+  Name: LEAF Plugin Bridge
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> e684b99c-5480-428a-bdd8-4fece67f18eb
 - !<SceneObject/a3736180-34e2-40a5-8992-91c13e843bb7>
   PrefabRemaps:
     []
@@ -5914,6 +5930,8 @@
     startWithChoice: true
     firstHand: true
     previewMapMenu: true
+    mapSeed: true
+    classicMap: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -5933,6 +5951,8 @@
       startWithChoice: false
       firstHand: ""
       previewMapMenu: false
+      mapSeed: !<float> 0.000000
+      classicMap: false
       sfxBuild: !<reference.AudioTrackAsset> dc912b75-6f07-49ca-ae62-80d129afd7f9
       sfxFail: !<reference.AudioTrackAsset> 5dc092bd-7a2f-4a44-850f-1c085678f0ef
       sfxCoin: !<reference.AudioTrackAsset> 5a7cb955-3f31-4127-ae5f-acc31e810e3b
@@ -5981,6 +6001,22 @@
   BlendNormals: false
   BlendShapes:
     {}
+- !<ScriptComponent/e684b99c-5480-428a-bdd8-4fece67f18eb>
+  PrefabRemaps:
+    []
+  Name: MessagingBridge
+  Enabled: true
+  ScriptAsset: !<reference> 9aa407db-2872-4afc-a162-cf7faf2a0f29
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      {}
+  ScriptTypes:
+    "":
+      {}
 - !<RenderMeshVisual/e6adaaf9-68dc-4aaa-98e0-f348acf4d458>
   PrefabRemaps:
     []

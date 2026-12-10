@@ -46,9 +46,9 @@
     -
       {}
   InputLines:
-    - '// @ui {"widget":"label", "label":"<span style=\"color: #60A5FA;\">MarsSignUI – budget sign with New game / Recenter</span>"}'
+    - '// @ui {"widget":"label", "label":"<span style=\"color: #60A5FA;\">MarsSignUI – budget sign with New game / Retry / Recenter</span>"}'
     - '// @ui {"widget":"separator"}'
     - '// @ui {"widget":"group_start", "label":"Settings"}'
     - '// @input float width = 22 {"hint":"Inner width of the sign in cm", "widget":"slider", "min":14, "max":40, "step":1}'
-    - '// @input vec2 buttonSize = {9,3} {"hint":"Size of the New game / Recenter buttons in cm (width, height)"}'
+    - '// @input vec2 buttonSize = {9,3} {"hint":"Largest size of the New game / Retry / Recenter buttons in cm (width, height); they shrink to fit the sign"}'
     - '// @ui {"widget":"group_end"}'

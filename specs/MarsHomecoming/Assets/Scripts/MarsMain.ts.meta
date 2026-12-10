@@ -35,10 +35,12 @@
     boardDistance: false
     camera: false
     choiceUI: false
+    classicMap: false
     debugColliders: false
     expansionData: false
     firstHand: false
     gameData: false
+    mapSeed: false
     modelLibrary: false
     previewMapMenu: false
     sfxBuild: false
@@ -73,6 +75,8 @@
       startWithChoice: false
       firstHand: ""
       previewMapMenu: false
+      mapSeed: !<float> 0.000000
+      classicMap: false
       sfxBuild: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
       sfxFail: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
       sfxCoin: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
@@ -102,7 +106,9 @@
     - '// @input bool debugColliders {"hint":"Draw the grab / hover colliders"}'
     - '// @input bool startWithChoice {"hint":"Debug: start at the first score milestone (new pack card, then the hand choice) instead of a random first hand"}'
     - '// @input string firstHand {"hint":"Debug: deal this hand preset first (e.g. Skywatch_01); empty = a random hand, as in the WebXR version"}'
-    - '// @input bool previewMapMenu {"hint":"Preview: show the Mars Map / Real Space menu (Real Space scans a test room). Off = go straight to the Mars map. Specs always show the menu."}'
+    - '// @input bool previewMapMenu {"hint":"Preview: show the Random Terrain / Real Space menu (Real Space scans a test room). Off = go straight to random terrain. Specs always show the menu."}'
+    - '// @input float mapSeed {"hint":"Random terrain starts on this map number (the WebXR ?seed=4821); 0 = a random one. New game always makes a new one."}'
+    - '// @input bool classicMap {"hint":"Random terrain plays the hand-made classic map instead (the WebXR ?map=classic)"}'
     - '// @ui {"widget":"group_end"}'
     - '// @ui {"widget":"separator"}'
     - '// @ui {"widget":"group_start", "label":"Sounds"}'

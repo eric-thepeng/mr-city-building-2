@@ -33,3 +33,6 @@ ls-live-instance.json.tmp
 .virtual-scene.runtime.json
 Plugins/
 tempAssetGen/
+
+# Added by Lens Studio (LEAF plugin)
+leaf_plugin_settings.json
